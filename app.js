@@ -17,6 +17,8 @@ let currentFilteredData = [];
 let currentSort = { column: null, direction: null };
 let fuse = null;
 let isFetching = false;
+let currentSyncedAt = null;
+let currentLastSync = null;
 
 const searchInput = document.getElementById('searchInput');
 const clearBtn = document.getElementById('clearBtn');
@@ -24,6 +26,10 @@ const resultsBody = document.getElementById('resultsBody');
 const statusText = document.getElementById('statusText');
 const configBtn = document.getElementById('configBtn');
 const syncBtn = document.getElementById('syncBtn');
+const scrollSentinel = document.getElementById('scrollSentinel');
+
+const CHUNK_SIZE = 100;
+let renderedCount = 0;
 
 // Config Modal elements
 const configModal = document.getElementById('configModal');
@@ -153,6 +159,74 @@ async function loadCache() {
 // --- end IndexedDB cache ---
 
 // Utility Functions
+function formatRelativeTime(timestamp) {
+  if (!timestamp || !Number.isFinite(timestamp)) return '';
+  const now = Date.now();
+  const diffMs = Math.max(0, now - timestamp);
+  const diffMinutes = Math.floor(diffMs / (60 * 1000));
+  const diffHours = Math.floor(diffMs / (60 * 60 * 1000));
+  const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+
+  if (diffMinutes < 1) {
+    return 'just now';
+  }
+  if (diffHours < 1) {
+    return diffMinutes === 1 ? '1 minute ago' : `${diffMinutes} minutes ago`;
+  }
+  if (diffDays < 1) {
+    return diffHours === 1 ? '1 hour ago' : `${diffHours} hours ago`;
+  }
+  return diffDays === 1 ? '1 day ago' : `${diffDays} days ago`;
+}
+
+function parseLastSyncString(str) {
+  if (!str) return null;
+  const match = String(str).match(/(\d{1,2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  if (match) {
+    const [, hours, minutes, day, month, year] = match;
+    const d = new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10), parseInt(hours, 10), parseInt(minutes, 10));
+    const time = d.getTime();
+    if (!isNaN(time)) return time;
+  }
+  const parsed = Date.parse(str);
+  return isNaN(parsed) ? null : parsed;
+}
+
+function getSyncStatusText() {
+  if (currentSyncedAt) {
+    const rel = formatRelativeTime(currentSyncedAt);
+    if (rel === 'just now') return 'Synced just now.';
+    return `Synced ${rel}.`;
+  }
+  if (currentLastSync) {
+    return `Cached data (${currentLastSync}).`;
+  }
+  return 'Loaded from cache.';
+}
+
+function updateSyncButtonTooltip() {
+  if (!syncBtn) return;
+  if (currentSyncedAt) {
+    const rel = formatRelativeTime(currentSyncedAt);
+    const timeDetail = currentLastSync ? ` (${currentLastSync})` : '';
+    syncBtn.setAttribute('title', `Last synced: ${rel}${timeDetail}`);
+  } else if (currentLastSync) {
+    syncBtn.setAttribute('title', `Last synced: ${currentLastSync}`);
+  } else {
+    syncBtn.removeAttribute('title');
+  }
+}
+
+function renderStatusSummary(prefixMessage = null) {
+  if (!statusText) return;
+  const syncText = getSyncStatusText();
+  const prefix = prefixMessage ? `${escapeHtml(prefixMessage)} ` : '';
+  const tooltip = currentLastSync ? ` title="Last synced: ${escapeHtml(currentLastSync)}"` : '';
+
+  statusText.innerHTML = `${prefix}<span${tooltip}>${escapeHtml(syncText)}</span> Total: <span class="text-zinc-100 font-semibold">${rawData.length}</span> whiskies.`;
+  updateSyncButtonTooltip();
+}
+
 function escapeHtml(str) {
   if (str === undefined || str === null) return '';
   return String(str).replace(/[&<>'"]/g,
@@ -550,10 +624,13 @@ async function fetchFreshData() {
 
     const nowFormatted = `${hours}:${minutes}, ${day}.${month}.${year}`;
 
-    initSearchAndUI(`Synced now (${nowFormatted}).`);
+    currentSyncedAt = now.getTime();
+    currentLastSync = nowFormatted;
+
+    initSearchAndUI();
 
     // saveCache never throws, so a storage failure can't turn a successful sync into an error
-    await saveCache(rawData, nowFormatted, now.getTime());
+    await saveCache(rawData, nowFormatted, currentSyncedAt);
   } catch (err) {
     console.error(err);
     const isOffline = !navigator.onLine || err.name === 'AbortError' || err instanceof TypeError || (err.message && (err.message.includes('Offline') || err.message.includes('503')));
@@ -562,19 +639,25 @@ async function fetchFreshData() {
       const rec = await loadCache();
       if (rec) {
         rawData = rec.data;
-        const syncInfo = rec.lastSync ? `Cached data (${rec.lastSync}).` : 'Loaded from cache.';
-        initSearchAndUI(isOffline ? `Offline. ${syncInfo}` : `Sync failed (${err.message}). ${syncInfo}`);
+        currentSyncedAt = rec.syncedAt || parseLastSyncString(rec.lastSync);
+        currentLastSync = rec.lastSync || '';
+        const prefix = isOffline ? 'Offline.' : `Sync failed (${err.message}).`;
+        initSearchAndUI(prefix);
         return;
       }
     }
 
     if (isOffline) {
-      statusText.innerText = rawData.length > 0
-      ? "Offline/Network error. Showing cached data."
-      : "Offline. No cached data available.";
+      if (rawData.length > 0) {
+        renderStatusSummary('Offline/Network error.');
+      } else {
+        statusText.innerText = "Offline. No cached data available.";
+      }
     } else {
-      statusText.innerText = `Sync failed: ${err.message}`;
-      if (rawData.length === 0) {
+      if (rawData.length > 0) {
+        renderStatusSummary(`Sync failed (${err.message}).`);
+      } else {
+        statusText.innerText = `Sync failed: ${err.message}`;
         resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-red-400 font-medium">${escapeHtml(err.message)}</td></tr>`;
       }
     }
@@ -595,8 +678,9 @@ async function loadData() {
 
   if (rec) {
     rawData = rec.data;
-    const syncInfo = rec.lastSync ? `Cached data (${rec.lastSync}).` : 'Loaded from cache.';
-    initSearchAndUI(syncInfo);
+    currentSyncedAt = rec.syncedAt || parseLastSyncString(rec.lastSync);
+    currentLastSync = rec.lastSync || '';
+    initSearchAndUI();
     return;
   }
 
@@ -604,7 +688,7 @@ async function loadData() {
   resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-amber-400 font-medium">No cached data available. Tap Sync DB to load whiskies.</td></tr>`;
 }
 
-function initSearchAndUI(sourceMessage) {
+function initSearchAndUI(sourcePrefix = null) {
   const searchableData = rawData.map(item => {
     const cleanAbv = item.ABV !== undefined && item.ABV !== null
     ? String(item.ABV).replace(/%/g, '').replace(',', '.').trim()
@@ -632,7 +716,7 @@ function initSearchAndUI(sourceMessage) {
     useExtendedSearch: true
   });
 
-  statusText.innerText = `${sourceMessage} Total: ${rawData.length} whiskies.`;
+  renderStatusSummary(sourcePrefix);
 
   if (searchInput.value.trim()) {
     handleSearch(searchInput.value);
@@ -832,8 +916,83 @@ function formatScoreLines(scoreVal, perLine = 3) {
   return lines.map(escapeHtml).join(',<br>');
 }
 
+function renderRow(item, idx) {
+  const formattedYear = item.Year
+    ? escapeHtml(String(item.Year).replace(/\r\n|\r/g, '\n'))
+    : '-';
+
+  const wbLinks = formatWbLinks(item.WBcode);
+  const displayScore = item.Score !== undefined && item.Score !== null && item.Score !== ''
+    ? item.Score
+    : (item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== '' ? item.AvgScore : null);
+  const scoreColors = getScoreColorInfo(displayScore);
+  const displayName = escapeHtml(item.Name || '-');
+
+  const tr = document.createElement('tr');
+  tr.setAttribute('data-index', idx);
+  tr.setAttribute('tabindex', '0');
+  tr.setAttribute('role', 'button');
+  tr.setAttribute('aria-label', `View details for ${item.Name || 'Unknown Whisky'}`);
+  tr.className = "whisky-row block md:table-row hover:bg-zinc-800/40 active:bg-zinc-800/60 focus:outline-none focus:bg-zinc-800/60 focus:ring-1 focus:ring-amber-500/40 transition-colors cursor-pointer border-b border-zinc-800/60 last:border-none p-4 md:p-0";
+
+  tr.innerHTML = `
+  <td class="block md:table-cell md:px-6 md:py-4">
+  <div class="flex justify-between items-start md:block">
+  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Name</span>
+  <span class="font-semibold text-amber-200 text-base md:text-sm text-right md:text-left hover:text-amber-300 transition-colors">${displayName}</span>
+  </div>
+  </td>
+
+  <td class="block md:table-cell md:px-6 md:py-4 text-zinc-300">
+  <div class="flex justify-between items-center md:block">
+  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">ABV</span>
+  <span class="font-medium">${formatAbv(item.ABV)}</span>
+  </div>
+  </td>
+
+  <td class="block md:table-cell md:px-6 md:py-4 text-zinc-300">
+  <div class="flex justify-between items-center md:block">
+  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Year</span>
+  <span class="whitespace-pre-line text-right md:text-left">${formattedYear}</span>
+  </div>
+  </td>
+
+  <td class="block md:table-cell md:px-6 md:py-4">
+  <div class="flex justify-between items-center md:block">
+  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Score</span>
+  <span class="font-bold ${scoreColors.classBadge} px-2 py-0.5 rounded text-xs inline-block whitespace-nowrap" style="${scoreColors.styleBadge}">${formatScoreLines(displayScore)}</span>
+  </div>
+  </td>
+
+  <td class="block md:table-cell md:px-6 md:py-4 text-zinc-400 font-mono text-xs">
+  <div class="flex justify-between items-center md:block">
+  <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:font-sans md:hidden">WB Code</span>
+  <div class="flex flex-wrap gap-1.5 justify-end md:justify-start">${wbLinks}</div>
+  </div>
+  </td>
+  `;
+
+  return tr;
+}
+
+function appendNextChunk() {
+  if (renderedCount >= currentFilteredData.length) return;
+
+  const nextSlice = currentFilteredData.slice(renderedCount, renderedCount + CHUNK_SIZE);
+  if (nextSlice.length === 0) return;
+
+  const fragment = document.createDocumentFragment();
+  nextSlice.forEach((item, sliceIdx) => {
+    fragment.appendChild(renderRow(item, renderedCount + sliceIdx));
+  });
+
+  resultsBody.appendChild(fragment);
+  renderedCount += nextSlice.length;
+}
+
 function renderTable(items) {
   currentFilteredData = items;
+  renderedCount = 0;
   resultsBody.textContent = '';
 
   if (items.length === 0) {
@@ -846,69 +1005,7 @@ function renderTable(items) {
     return;
   }
 
-  const fragment = document.createDocumentFragment();
-
-  items.forEach((item, idx) => {
-    const formattedYear = item.Year
-    ? escapeHtml(String(item.Year).replace(/\r\n|\r/g, '\n'))
-    : '-';
-
-    // Use formatWbLinks instead of formatWbList
-    const wbLinks = formatWbLinks(item.WBcode);
-    const displayScore = item.Score !== undefined && item.Score !== null && item.Score !== ''
-      ? item.Score
-      : (item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== '' ? item.AvgScore : null);
-    const scoreColors = getScoreColorInfo(displayScore);
-    const displayName = escapeHtml(item.Name || '-');
-
-    const tr = document.createElement('tr');
-    tr.setAttribute('data-index', idx);
-    tr.setAttribute('tabindex', '0');
-    tr.setAttribute('role', 'button');
-    tr.setAttribute('aria-label', `View details for ${item.Name || 'Unknown Whisky'}`);
-    tr.className = "whisky-row block md:table-row hover:bg-zinc-800/40 active:bg-zinc-800/60 focus:outline-none focus:bg-zinc-800/60 focus:ring-1 focus:ring-amber-500/40 transition-colors cursor-pointer border-b border-zinc-800/60 last:border-none p-4 md:p-0";
-
-    tr.innerHTML = `
-    <td class="block md:table-cell md:px-6 md:py-4">
-    <div class="flex justify-between items-start md:block">
-    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Name</span>
-    <span class="font-semibold text-amber-200 text-base md:text-sm text-right md:text-left hover:text-amber-300 transition-colors">${displayName}</span>
-    </div>
-    </td>
-
-    <td class="block md:table-cell md:px-6 md:py-4 text-zinc-300">
-    <div class="flex justify-between items-center md:block">
-    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">ABV</span>
-    <span class="font-medium">${formatAbv(item.ABV)}</span>
-    </div>
-    </td>
-
-    <td class="block md:table-cell md:px-6 md:py-4 text-zinc-300">
-    <div class="flex justify-between items-center md:block">
-    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Year</span>
-    <span class="whitespace-pre-line text-right md:text-left">${formattedYear}</span>
-    </div>
-    </td>
-
-    <td class="block md:table-cell md:px-6 md:py-4">
-    <div class="flex justify-between items-center md:block">
-    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:hidden">Score</span>
-    <span class="font-bold ${scoreColors.classBadge} px-2 py-0.5 rounded text-xs inline-block whitespace-nowrap" style="${scoreColors.styleBadge}">${formatScoreLines(displayScore)}</span>
-    </div>
-    </td>
-
-    <td class="block md:table-cell md:px-6 md:py-4 text-zinc-400 font-mono text-xs">
-    <div class="flex justify-between items-center md:block">
-    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 md:font-sans md:hidden">WB Code</span>
-    <div class="flex flex-wrap gap-1.5 justify-end md:justify-start">${wbLinks}</div>
-    </div>
-    </td>
-    `;
-
-    fragment.appendChild(tr);
-  });
-
-  resultsBody.appendChild(fragment);
+  appendNextChunk();
 }
 
 function escapeExtendedSearchToken(token) {
@@ -953,12 +1050,12 @@ function handleSearch(queryVal) {
 
   if (!query) {
     currentBaseData = rawData;
-    statusText.innerText = `Showing all ${rawData.length} whiskies.`; // cite: 1
-    renderTable(getSortedData(currentBaseData)); // cite: 1
+    renderStatusSummary();
+    renderTable(getSortedData(currentBaseData));
     return;
   }
 
-  if (!fuse) return; // cite: 1
+  if (!fuse) return;
 
   const cleanQuery = query.replace(/%/g, '').replace(',', '.');
   // Quote-aware tokenizer: "Caol Ila 12" (or ="Caol Ila 12") stays one token.
@@ -967,7 +1064,8 @@ function handleSearch(queryVal) {
 
   if (tokens.length === 0) {
     currentBaseData = rawData;
-    renderTable(getSortedData(currentBaseData)); // cite: 1
+    renderStatusSummary();
+    renderTable(getSortedData(currentBaseData));
     return;
   }
 
@@ -975,7 +1073,7 @@ function handleSearch(queryVal) {
 
   if (escapedTokens.length === 0) {
     currentBaseData = rawData;
-    statusText.innerText = `Showing all ${rawData.length} whiskies.`;
+    renderStatusSummary();
     renderTable(getSortedData(currentBaseData));
     return;
   }
@@ -1125,6 +1223,15 @@ window.addEventListener('scroll', () => {
     scrollToTopBtn.classList.remove('opacity-100');
     scrollToTopBtn.classList.add('opacity-0', 'pointer-events-none');
   }
+
+  // Backup scroll loader in case IntersectionObserver is unsupported or missed during fast scrolling
+  if (renderedCount < currentFilteredData.length) {
+    const scrollPos = window.innerHeight + window.scrollY;
+    const threshold = document.documentElement.scrollHeight - 500;
+    if (scrollPos >= threshold) {
+      appendNextChunk();
+    }
+  }
 });
 
 scrollToTopBtn.addEventListener('click', () => {
@@ -1133,6 +1240,15 @@ scrollToTopBtn.addEventListener('click', () => {
     behavior: 'smooth'
   });
 });
+
+if (typeof IntersectionObserver !== 'undefined' && scrollSentinel) {
+  const scrollObserver = new IntersectionObserver((entries) => {
+    if (entries[0] && entries[0].isIntersecting) {
+      appendNextChunk();
+    }
+  }, { rootMargin: '400px' });
+  scrollObserver.observe(scrollSentinel);
+}
 
 // Table Header sorting
 document.querySelectorAll('th[data-sort]').forEach(th => {
@@ -1183,10 +1299,21 @@ async function backgroundSync() {
 window.addEventListener('online', backgroundSync);
 
 window.addEventListener('offline', () => {
-  statusText.innerText = rawData.length > 0
-  ? "Offline. Displaying cached data."
-  : "Offline. No cached data available.";
+  if (rawData.length > 0) {
+    renderStatusSummary('Offline.');
+  } else {
+    statusText.innerText = "Offline. No cached data available.";
+  }
 });
+
+setInterval(() => {
+  if (currentSyncedAt) {
+    updateSyncButtonTooltip();
+    if (searchInput && !searchInput.value.trim() && rawData.length > 0) {
+      renderStatusSummary();
+    }
+  }
+}, 60000);
 
 async function requestPersistence() {
   if (navigator.storage && navigator.storage.persisted && navigator.storage.persist) {
