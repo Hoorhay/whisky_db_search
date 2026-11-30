@@ -260,7 +260,7 @@ function restoreFocus() {
 }
 
 function updateBodyScrollLock() {
-  const isAnyModalOpen = !detailModal.classList.contains('hidden') ||
+  const isAnyModalOpen = detailModal.open ||
                          !scoreGuideModal.classList.contains('hidden') ||
                          !smwsModal.classList.contains('hidden') ||
                          !configModal.classList.contains('hidden');
@@ -475,17 +475,13 @@ function openDetailModal(item) {
       ` : ''}
       `;
 
-  detailModal.classList.remove('hidden');
-  updateBodyScrollLock();
-  setTimeout(() => {
-    detailCloseBtn.focus();
-  }, 50);
+  detailModal.showModal();
 }
 
 function closeDetailModal() {
-  detailModal.classList.add('hidden');
-  updateBodyScrollLock();
-  restoreFocus();
+  if (detailModal.open) {
+    detailModal.close();
+  }
 }
 
 function openScoreGuide() {
@@ -1187,9 +1183,7 @@ if (smwsSearch) {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (!detailModal.classList.contains('hidden')) {
-      closeDetailModal();
-    } else if (!scoreGuideModal.classList.contains('hidden')) {
+    if (!scoreGuideModal.classList.contains('hidden')) {
       closeScoreGuide();
     } else if (!smwsModal.classList.contains('hidden')) {
       closeSmwsModal();
@@ -1203,9 +1197,21 @@ configModal.addEventListener('click', (e) => {
   if (e.target === configModal) closeModal();
 });
 
-detailModal.addEventListener('click', (e) => {
-  if (e.target === detailModal) closeDetailModal();
-});
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const isOutsideDialog = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  detailModal.addEventListener('pointerdown', (e) => {
+    pressedOutside = isOutsideDialog(e, detailModal);
+  });
+  detailModal.addEventListener('pointerup', (e) => {
+    if (pressedOutside && isOutsideDialog(e, detailModal)) {
+      closeDetailModal();
+    }
+  });
+}
 
 scoreGuideModal.addEventListener('click', (e) => {
   if (e.target === scoreGuideModal) closeScoreGuide();

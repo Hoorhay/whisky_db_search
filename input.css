@@ -19,3 +19,13 @@ input[type="search"]::-ms-reveal {
   width: 0;
   height: 0;
 }
+
+/* Prevent underlying page scroll when a modal dialog is open */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
