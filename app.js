@@ -476,7 +476,27 @@ function openDetailModal(item) {
       `;
 
   detailModal.showModal();
+  if (!history.state?.detailModal) {
+    history.pushState({ detailModal: true }, '');
+  }
 }
+
+let closingDetailFromPopstate = false;
+
+window.addEventListener('popstate', () => {
+  if (detailModal.open) {
+    closingDetailFromPopstate = true;
+    detailModal.close();
+  }
+});
+
+detailModal.addEventListener('close', () => {
+  if (closingDetailFromPopstate) {
+    closingDetailFromPopstate = false;
+  } else if (history.state?.detailModal) {
+    history.back();
+  }
+});
 
 function closeDetailModal() {
   if (detailModal.open) {
