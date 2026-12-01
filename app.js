@@ -729,7 +729,8 @@ function initSearchAndUI(sourcePrefix = null) {
     distance: 100,
     minMatchCharLength: 2,
     ignoreLocation: true,
-    useExtendedSearch: true
+    useExtendedSearch: true,
+    includeScore: true
   });
 
   renderStatusSummary(sourcePrefix);
@@ -1024,6 +1025,20 @@ function renderTable(items) {
   appendNextChunk();
 }
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractPlainSearchToken(token) {
+  const quoted = token.match(/^=?"([^"]*)"?$/);
+  if (quoted) {
+    return quoted[1].replace(/\|/g, '').trim();
+  }
+  const sanitized = token.replace(/["|]/g, '').trim();
+  if (!sanitized) return '';
+  return sanitized.startsWith('=') ? sanitized.slice(1).trim() : sanitized;
+}
+
 function escapeExtendedSearchToken(token) {
   // Quoted phrase ("Caol Ila 12" or ="Caol Ila 12"): exact substring match
   // (Fuse 'include' operator) with the spaces preserved.
@@ -1048,6 +1063,56 @@ function escapeExtendedSearchToken(token) {
   // Wrap standard tokens in quotes so characters like ', !, ^, $ are treated as
   // literal fuzzy search characters instead of extended search operators.
   return `"${sanitized}"`;
+}
+
+function rankSearchResults(results, tokens) {
+  const plainTokens = tokens
+    .map(extractPlainSearchToken)
+    .map(t => t.toLowerCase())
+    .filter(t => t.length > 0);
+
+  if (plainTokens.length === 0) {
+    return results.map(res => res.item);
+  }
+
+  const tokenMatchers = plainTokens.map(tok => ({
+    tok,
+    wordStartRe: new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(tok)}`, 'i')
+  }));
+
+  return results
+    .map(res => {
+      const item = res.item;
+      const name = (item.Name || '').toLowerCase();
+      const otherFields = [item.YearStr, item.WBcodeStr, item.searchableABV]
+        .map(f => (f || '').toLowerCase());
+
+      let exactCount = 0;
+      let wordStartCount = 0;
+      for (const { tok, wordStartRe } of tokenMatchers) {
+        const inName = name.includes(tok);
+        const inOther = otherFields.some(f => f.includes(tok));
+        if (inName || inOther) {
+          exactCount++;
+          if (wordStartRe.test(name) || otherFields.some(f => wordStartRe.test(f))) {
+            wordStartCount++;
+          }
+        }
+      }
+
+      return {
+        item,
+        score: res.score ?? 0,
+        exactCount,
+        wordStartCount
+      };
+    })
+    .sort((a, b) => {
+      if (a.exactCount !== b.exactCount) return b.exactCount - a.exactCount;
+      if (a.wordStartCount !== b.wordStartCount) return b.wordStartCount - a.wordStartCount;
+      return a.score - b.score;
+    })
+    .map(entry => entry.item);
 }
 
 function updateClearButton() {
@@ -1106,7 +1171,7 @@ function handleSearch(queryVal) {
   };
 
   const results = fuse.search(extendedQuery); // cite: 1
-  const filteredData = results.map(res => res.item); // cite: 1
+  const filteredData = rankSearchResults(results, tokens); // cite: 1
   currentBaseData = filteredData;
 
   const avgScore = getAverageScore(filteredData); // cite: 1
