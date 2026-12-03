@@ -58,6 +58,7 @@ const smwsBtn = document.getElementById('smwsBtn');
 const smwsModal = document.getElementById('smwsModal');
 const smwsCloseBtn = document.getElementById('smwsCloseBtn');
 const smwsSearch = document.getElementById('smwsSearch');
+const smwsClearBtn = document.getElementById('smwsClearBtn');
 
 // Scroll to Top Button element
 const scrollToTopBtn = document.getElementById('scrollToTopBtn');
@@ -524,6 +525,7 @@ function openSmwsModal() {
   smwsModal.classList.remove('hidden');
   updateBodyScrollLock();
   if (smwsSearch) smwsSearch.value = '';
+  updateClearButton(smwsSearch, smwsClearBtn);
   filterSmwsRows('');
   setTimeout(() => {
     smwsCloseBtn.focus();
@@ -1115,13 +1117,9 @@ function rankSearchResults(results, tokens) {
     .map(entry => entry.item);
 }
 
-function updateClearButton() {
-  if (searchInput && clearBtn) {
-    if (searchInput.value.trim().length > 0) {
-      clearBtn.classList.remove('hidden');
-    } else {
-      clearBtn.classList.add('hidden');
-    }
+function updateClearButton(inputEl = searchInput, btnEl = clearBtn) {
+  if (inputEl && btnEl) {
+    btnEl.classList.toggle('hidden', inputEl.value.trim().length === 0);
   }
 }
 
@@ -1263,7 +1261,25 @@ scoreGuideCloseBtn.addEventListener('click', closeScoreGuide);
 smwsCloseBtn.addEventListener('click', closeSmwsModal);
 
 if (smwsSearch) {
-  smwsSearch.addEventListener('input', () => filterSmwsRows(smwsSearch.value));
+  smwsSearch.addEventListener('input', () => {
+    updateClearButton(smwsSearch, smwsClearBtn);
+    filterSmwsRows(smwsSearch.value);
+  });
+  smwsSearch.addEventListener('search', (e) => {
+    if (e.target.value === '') {
+      updateClearButton(smwsSearch, smwsClearBtn);
+      filterSmwsRows('');
+    }
+  });
+}
+
+if (smwsClearBtn && smwsSearch) {
+  smwsClearBtn.addEventListener('click', () => {
+    smwsSearch.value = '';
+    updateClearButton(smwsSearch, smwsClearBtn);
+    smwsSearch.focus();
+    filterSmwsRows('');
+  });
 }
 
 window.addEventListener('keydown', (e) => {
