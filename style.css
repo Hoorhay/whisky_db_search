@@ -238,9 +238,6 @@
   .sticky {
     position: sticky;
   }
-  .inset-0 {
-    inset: 0px;
-  }
   .top-0 {
     top: 0px;
   }
@@ -285,9 +282,6 @@
   }
   .z-40 {
     z-index: 40;
-  }
-  .z-50 {
-    z-index: 50;
   }
   .m-auto {
     margin: auto;
@@ -443,9 +437,6 @@
   }
   .justify-between {
     justify-content: space-between;
-  }
-  .justify-center {
-    justify-content: center;
   }
   .justify-end {
     justify-content: flex-end;
@@ -659,12 +650,6 @@
     background-color: color-mix(in srgb, oklch(66.6% 0.179 58.318) 5%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-amber-600) 5%, transparent);
-    }
-  }
-  .bg-black\/80 {
-    background-color: color-mix(in srgb, #000 80%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      background-color: color-mix(in oklab, var(--color-black) 80%, transparent);
     }
   }
   .bg-zinc-800 {
@@ -1141,6 +1126,9 @@
   .last\:border-none:last-child {
     --tw-border-style: none;
     border-style: none;
+  }
+  .open\:flex:is([open], :popover-open, :open) {
+    display: flex;
   }
   @media (hover: hover) {
     .hover\:bg-amber-400:hover {

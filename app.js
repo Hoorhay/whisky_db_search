@@ -39,7 +39,6 @@ const modalAccessCode = document.getElementById('modalAccessCode');
 const toggleAccessCodeBtn = document.getElementById('toggleAccessCodeBtn');
 const eyeIcon = document.getElementById('eyeIcon');
 const eyeOffIcon = document.getElementById('eyeOffIcon');
-const modalSaveBtn = document.getElementById('modalSaveBtn');
 const modalCancelBtn = document.getElementById('modalCancelBtn');
 const modalCloseBtn = document.getElementById('modalCloseBtn');
 
@@ -260,16 +259,11 @@ function restoreFocus() {
   }
 }
 
+const ALL_MODALS = [detailModal, scoreGuideModal, smwsModal, configModal];
+
 function updateBodyScrollLock() {
-  const isAnyModalOpen = detailModal.open ||
-                         !scoreGuideModal.classList.contains('hidden') ||
-                         !smwsModal.classList.contains('hidden') ||
-                         !configModal.classList.contains('hidden');
-  if (isAnyModalOpen) {
-    document.body.classList.add('overflow-hidden');
-  } else {
-    document.body.classList.remove('overflow-hidden');
-  }
+  const isAnyModalOpen = ALL_MODALS.some(m => m && m.open);
+  document.body.classList.toggle('overflow-hidden', isAnyModalOpen);
 }
 
 function setAccessCodeVisibility(show) {
@@ -288,18 +282,15 @@ function openModal() {
   setAccessCodeVisibility(false);
   modalDbUrl.value = localStorage.getItem(STORAGE_KEY_DB_URL) || '';
   modalAccessCode.value = localStorage.getItem(STORAGE_KEY_ACCESS_CODE) || '';
-  configModal.classList.remove('hidden');
+  configModal.showModal();
   updateBodyScrollLock();
-  setTimeout(() => {
-    (modalDbUrl.value ? modalAccessCode : modalDbUrl).focus();
-  }, 50);
+  (modalDbUrl.value ? modalAccessCode : modalDbUrl).focus();
 }
 
 function closeModal() {
-  setAccessCodeVisibility(false);
-  configModal.classList.add('hidden');
-  updateBodyScrollLock();
-  restoreFocus();
+  if (configModal.open) {
+    configModal.close();
+  }
 }
 
 function parseWbCodes(wbVal) {
@@ -316,12 +307,11 @@ function formatWbLinks(wbVal) {
   if (codes.length === 0) return '-';
 
   return codes.map(code => {
-    const trimmed = code.trim();
     const cleanCode = code.replace(/\D/g, '');
 
     // If the code is N/A or contains no digits, display plain text instead of a link
-    if (!cleanCode || /^n\/?a$/i.test(trimmed)) {
-      return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700/50">${escapeHtml(trimmed)}</span>`;
+    if (!cleanCode || /^n\/?a$/i.test(code)) {
+      return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-mono font-medium bg-zinc-800 text-zinc-400 border border-zinc-700/50">${escapeHtml(code)}</span>`;
     }
 
     const displayCode = escapeHtml(code);
@@ -477,6 +467,7 @@ function openDetailModal(item) {
       `;
 
   detailModal.showModal();
+  updateBodyScrollLock();
   if (!history.state?.detailModal) {
     history.pushState({ detailModal: true }, '');
   }
@@ -507,35 +498,31 @@ function closeDetailModal() {
 
 function openScoreGuide() {
   rememberFocus();
-  scoreGuideModal.classList.remove('hidden');
+  scoreGuideModal.showModal();
   updateBodyScrollLock();
-  setTimeout(() => {
-    scoreGuideCloseBtn.focus();
-  }, 50);
+  scoreGuideCloseBtn.focus();
 }
 
 function closeScoreGuide() {
-  scoreGuideModal.classList.add('hidden');
-  updateBodyScrollLock();
-  restoreFocus();
+  if (scoreGuideModal.open) {
+    scoreGuideModal.close();
+  }
 }
 
 function openSmwsModal() {
   rememberFocus();
-  smwsModal.classList.remove('hidden');
-  updateBodyScrollLock();
   if (smwsSearch) smwsSearch.value = '';
   updateClearButton(smwsSearch, smwsClearBtn);
   filterSmwsRows('');
-  setTimeout(() => {
-    smwsCloseBtn.focus();
-  }, 50);
+  smwsModal.showModal();
+  updateBodyScrollLock();
+  smwsCloseBtn.focus();
 }
 
 function closeSmwsModal() {
-  smwsModal.classList.add('hidden');
-  updateBodyScrollLock();
-  restoreFocus();
+  if (smwsModal.open) {
+    smwsModal.close();
+  }
 }
 
 function filterSmwsRows(query) {
@@ -543,7 +530,7 @@ function filterSmwsRows(query) {
   document.querySelectorAll('.smws-row').forEach(row => {
     const name = (row.dataset.name || '').toLowerCase();
     const code = (row.querySelector('span')?.textContent || '').toLowerCase();
-    row.style.display = (!q || name.includes(q) || code.includes(q)) ? '' : 'none';
+    row.hidden = Boolean(q && !name.includes(q) && !code.includes(q));
   });
 }
 
@@ -565,8 +552,8 @@ function getStoredCredentials() {
 }
 
 function getEndpointUrl() {
-  const { dbUrl, accessCode } = getStoredCredentials(); // cite: 1
-  if (!dbUrl || !accessCode) return null; // cite: 1
+  const { dbUrl, accessCode } = getStoredCredentials();
+  if (!dbUrl || !accessCode) return null;
 
   const baseUrl = dbUrl.replace(/\/+$/, '');
   return `${baseUrl}/trackers/whiskies/${encodeURIComponent(accessCode)}.json`;
@@ -580,13 +567,13 @@ async function fetchFreshData() {
     return;
   }
 
-  const endpoint = getEndpointUrl(); // cite: 1
+  const endpoint = getEndpointUrl();
 
-  if (!endpoint) { // cite: 1
-    statusText.innerText = "Missing configuration. Click 'Config' to set up credentials."; // cite: 1
-    resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-amber-400 font-medium">Configuration required to fetch data.</td></tr>`; // cite: 1
-    openModal(); // cite: 1
-    return; // cite: 1
+  if (!endpoint) {
+    statusText.innerText = "Missing configuration. Click 'Config' to set up credentials.";
+    resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-amber-400 font-medium">Configuration required to fetch data.</td></tr>`;
+    openModal();
+    return;
   }
 
   isFetching = true;
@@ -685,7 +672,6 @@ async function fetchFreshData() {
     if (syncBtn) {
       syncBtn.disabled = false;
       syncBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-      const syncIcon = syncBtn.querySelector('svg');
       if (syncIcon) syncIcon.classList.remove('animate-spin');
     }
   }
@@ -699,11 +685,12 @@ async function loadData() {
     currentSyncedAt = rec.syncedAt || parseLastSyncString(rec.lastSync);
     currentLastSync = rec.lastSync || '';
     initSearchAndUI();
-    return;
+    return rec;
   }
 
   statusText.innerText = "No local cache found. Click 'Sync DB' or 'Config' to download data.";
   resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-amber-400 font-medium">No cached data available. Tap Sync DB to load whiskies.</td></tr>`;
+  return null;
 }
 
 function initSearchAndUI(sourcePrefix = null) {
@@ -909,11 +896,8 @@ function getAverageScore(items) {
 
 function formatAbv(val) {
   if (val === undefined || val === null || val === '') return '-';
-  const normalizedStr = String(val).replace(/%/g, '').replace(',', '.');
-  const num = parseFloat(normalizedStr);
-  if (isNaN(num)) return escapeHtml(String(val));
-
-  const percentage = num <= 1 ? num * 100 : num;
+  const percentage = parseAbvNumber(val);
+  if (percentage === null) return escapeHtml(String(val));
   return `${percentage.toFixed(1)}%`;
 }
 
@@ -1168,18 +1152,18 @@ function handleSearch(queryVal) {
     }))
   };
 
-  const results = fuse.search(extendedQuery); // cite: 1
-  const filteredData = rankSearchResults(results, tokens); // cite: 1
+  const results = fuse.search(extendedQuery);
+  const filteredData = rankSearchResults(results, tokens);
   currentBaseData = filteredData;
 
-  const avgScore = getAverageScore(filteredData); // cite: 1
+  const avgScore = getAverageScore(filteredData);
   const avgColors = avgScore !== null ? getScoreColorInfo(parseFloat(avgScore)) : null;
   const avgText = avgScore !== null
-  ? ` with avg score of <span class="font-bold ${avgColors.classBadge} px-1.5 py-0.5 rounded" style="${avgColors.styleBadge}">${escapeHtml(avgScore)}</span>` // cite: 1
+  ? ` with avg score of <span class="font-bold ${avgColors.classBadge} px-1.5 py-0.5 rounded" style="${avgColors.styleBadge}">${escapeHtml(avgScore)}</span>`
   : '';
 
-  statusText.innerHTML = `Found <span class="text-zinc-100 font-semibold">${escapeHtml(filteredData.length)}</span> matching result(s)${avgText}.`; // cite: 1
-  renderTable(getSortedData(currentBaseData)); // cite: 1
+  statusText.innerHTML = `Found <span class="text-zinc-100 font-semibold">${escapeHtml(filteredData.length)}</span> matching result(s)${avgText}.`;
+  renderTable(getSortedData(currentBaseData));
 }
 
 const debouncedSearch = debounce((e) => {
@@ -1252,8 +1236,6 @@ if (configForm) {
     e.preventDefault();
     saveCredentialsAndFetch();
   });
-} else if (modalSaveBtn) {
-  modalSaveBtn.addEventListener('click', saveCredentialsAndFetch);
 }
 
 detailCloseBtn.addEventListener('click', closeDetailModal);
@@ -1282,44 +1264,33 @@ if (smwsClearBtn && smwsSearch) {
   });
 }
 
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (!scoreGuideModal.classList.contains('hidden')) {
-      closeScoreGuide();
-    } else if (!smwsModal.classList.contains('hidden')) {
-      closeSmwsModal();
-    } else if (!configModal.classList.contains('hidden')) {
-      closeModal();
+const isOutsideDialog = (e, dialog) => {
+  const r = dialog.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+};
+
+ALL_MODALS.forEach(dialog => {
+  if (!dialog) return;
+
+  dialog.addEventListener('close', () => {
+    if (dialog === configModal) {
+      setAccessCodeVisibility(false);
     }
+    updateBodyScrollLock();
+    restoreFocus();
+  });
+
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutsideDialog(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutsideDialog(e, dialog)) {
+        dialog.close();
+      }
+    });
   }
-});
-
-configModal.addEventListener('click', (e) => {
-  if (e.target === configModal) closeModal();
-});
-
-if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const isOutsideDialog = (e, dialog) => {
-    const r = dialog.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  };
-  let pressedOutside = false;
-  detailModal.addEventListener('pointerdown', (e) => {
-    pressedOutside = isOutsideDialog(e, detailModal);
-  });
-  detailModal.addEventListener('pointerup', (e) => {
-    if (pressedOutside && isOutsideDialog(e, detailModal)) {
-      closeDetailModal();
-    }
-  });
-}
-
-scoreGuideModal.addEventListener('click', (e) => {
-  if (e.target === scoreGuideModal) closeScoreGuide();
-});
-
-smwsModal.addEventListener('click', (e) => {
-  if (e.target === smwsModal) closeSmwsModal();
 });
 
 window.addEventListener('scroll', () => {
@@ -1339,7 +1310,7 @@ window.addEventListener('scroll', () => {
       appendNextChunk();
     }
   }
-});
+}, { passive: true });
 
 scrollToTopBtn.addEventListener('click', () => {
   window.scrollTo({
@@ -1392,18 +1363,18 @@ if (mobileSortSelect) {
 // Sync quietly, but only when credentials exist (fetchFreshData opens the config modal otherwise)
 // and only when the cached data is missing or older than AUTO_SYNC_INTERVAL_MS.
 // (The "Sync DB" button calls fetchFreshData directly, so a manual sync always goes through.)
-async function backgroundSync() {
+async function backgroundSync(rec = undefined) {
   if (!navigator.onLine || !getEndpointUrl()) return;
 
-  const rec = await loadCache();
-  const age = rec && rec.syncedAt ? Date.now() - rec.syncedAt : Infinity;
+  const cachedRec = rec !== undefined ? rec : await loadCache();
+  const age = cachedRec && cachedRec.syncedAt ? Date.now() - cachedRec.syncedAt : Infinity;
 
   if (age >= AUTO_SYNC_INTERVAL_MS) {
     fetchFreshData();
   }
 }
 
-window.addEventListener('online', backgroundSync);
+window.addEventListener('online', () => backgroundSync());
 
 window.addEventListener('offline', () => {
   if (rawData.length > 0) {
@@ -1443,4 +1414,7 @@ async function requestPersistence() {
 }
 
 requestPersistence();
-loadData().catch(console.error).then(backgroundSync);
+loadData().catch(err => {
+  console.error(err);
+  return null;
+}).then(backgroundSync);

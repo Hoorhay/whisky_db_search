@@ -171,15 +171,15 @@
   </dialog>
 
   <!-- SMWS Distillery Codes Modal -->
-  <div id="smwsModal" role="dialog" aria-modal="true" aria-labelledby="smwsTitle" class="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden transition-all">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 relative flex flex-col max-h-[85vh]">
-      <button id="smwsCloseBtn" aria-label="Close SMWS distillery codes" class="absolute top-4 right-4 text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
+  <dialog id="smwsModal" closedby="any" aria-labelledby="smwsTitle" class="m-auto bg-zinc-900 border border-zinc-800 rounded-2xl max-w-lg w-[calc(100%-2rem)] p-6 shadow-2xl space-y-4 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-md open:flex flex-col max-h-[85vh]">
+      <button id="smwsCloseBtn" type="button" aria-label="Close SMWS distillery codes" class="absolute top-4 right-4 text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
       </button>
 
       <div class="flex items-center gap-2.5 border-b border-zinc-800 pb-4 shrink-0">
           <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"/>
+          </svg>
         <h2 id="smwsTitle" class="text-base font-bold text-white">SMWS Distillery Codes</h2>
       </div>
 
@@ -401,13 +401,11 @@
           </div>
         </div>
       </div>
-    </div>
-  </div>
+  </dialog>
 
   <!-- Score Guide Modal -->
-  <div id="scoreGuideModal" role="dialog" aria-modal="true" aria-labelledby="scoreGuideTitle" class="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden transition-all">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 relative">
-      <button id="scoreGuideCloseBtn" aria-label="Close score guide" class="absolute top-4 right-4 text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
+  <dialog id="scoreGuideModal" closedby="any" aria-labelledby="scoreGuideTitle" class="m-auto bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-[calc(100%-2rem)] p-6 shadow-2xl space-y-4 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-md">
+      <button id="scoreGuideCloseBtn" type="button" aria-label="Close score guide" class="absolute top-4 right-4 text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
       </button>
 
@@ -459,18 +457,16 @@
         </div>
 
       </div>
-    </div>
-  </div>
+  </dialog>
 
   <!-- Config Modal -->
-  <div id="configModal" role="dialog" aria-modal="true" aria-labelledby="configModalTitle" class="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 hidden transition-all">
-    <div class="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
+  <dialog id="configModal" closedby="any" aria-labelledby="configModalTitle" class="m-auto bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-[calc(100%-2rem)] p-6 shadow-2xl space-y-5 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-md">
       <div class="flex justify-between items-center border-b border-zinc-800 pb-4">
         <div class="flex items-center gap-2">
           <span class="text-xl">🔑</span>
           <h2 id="configModalTitle" class="text-lg font-bold text-white">Database Config</h2>
         </div>
-        <button id="modalCloseBtn" aria-label="Close database configuration" class="text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
+        <button id="modalCloseBtn" type="button" aria-label="Close database configuration" class="text-zinc-400 hover:text-white bg-zinc-800/50 hover:bg-zinc-800 p-1.5 rounded-lg transition cursor-pointer">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
         </button>
       </div>
@@ -522,8 +518,7 @@
           </button>
         </div>
       </form>
-    </div>
-  </div>
+  </dialog>
 
   <!-- Scroll to Top Button -->
   <button
