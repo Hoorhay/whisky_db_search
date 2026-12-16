@@ -1,6 +1,6 @@
 // sw.js
 // Bump CACHE_NAME whenever you deploy changes to any cached file.
-const CACHE_NAME = 'whisky-db-v29';
+const CACHE_NAME = 'whisky-db-v35';
 
 // Without these the app can't run at all, so install fails if any are missing.
 const CORE_ASSETS = [
@@ -50,7 +50,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Leave cross-origin requests (Firebase API) to the page's own error handling.
+  // Leave cross-origin requests (e.g. Google Sheets CSV) to the page's own error handling.
   if (new URL(req.url).origin !== self.location.origin) return;
 
   event.respondWith((async () => {

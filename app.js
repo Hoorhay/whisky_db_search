@@ -1,5 +1,4 @@
-const STORAGE_KEY_DB_URL = 'whisky_tracker_db_url';
-const STORAGE_KEY_ACCESS_CODE = 'whisky_tracker_access_code';
+const STORAGE_KEY_SHEET_ID = 'whisky_tracker_sheet_id';
 // Legacy localStorage cache keys: read once for migration, and used as a fallback if IndexedDB is unavailable
 const LEGACY_KEY_CACHE = 'whisky_tracker_cache_data';
 const LEGACY_KEY_LAST_SYNC = 'whisky_tracker_last_sync';
@@ -34,11 +33,7 @@ let renderedCount = 0;
 // Config Modal elements
 const configModal = document.getElementById('configModal');
 const configForm = document.getElementById('configForm');
-const modalDbUrl = document.getElementById('modalDbUrl');
-const modalAccessCode = document.getElementById('modalAccessCode');
-const toggleAccessCodeBtn = document.getElementById('toggleAccessCodeBtn');
-const eyeIcon = document.getElementById('eyeIcon');
-const eyeOffIcon = document.getElementById('eyeOffIcon');
+const modalSheetId = document.getElementById('modalSheetId');
 const modalCancelBtn = document.getElementById('modalCancelBtn');
 const modalCloseBtn = document.getElementById('modalCloseBtn');
 
@@ -266,25 +261,13 @@ function updateBodyScrollLock() {
   document.body.classList.toggle('overflow-hidden', isAnyModalOpen);
 }
 
-function setAccessCodeVisibility(show) {
-  if (!modalAccessCode) return;
-  modalAccessCode.type = show ? 'text' : 'password';
-  if (eyeIcon) eyeIcon.classList.toggle('hidden', show);
-  if (eyeOffIcon) eyeOffIcon.classList.toggle('hidden', !show);
-  if (toggleAccessCodeBtn) {
-    toggleAccessCodeBtn.setAttribute('title', show ? 'Hide access code' : 'Show access code');
-    toggleAccessCodeBtn.setAttribute('aria-label', show ? 'Hide access code' : 'Show access code');
-  }
-}
-
 function openModal() {
   rememberFocus();
-  setAccessCodeVisibility(false);
-  modalDbUrl.value = localStorage.getItem(STORAGE_KEY_DB_URL) || '';
-  modalAccessCode.value = localStorage.getItem(STORAGE_KEY_ACCESS_CODE) || '';
+  const { sheetId } = getStoredCredentials();
+  modalSheetId.value = sheetId || '';
   configModal.showModal();
   updateBodyScrollLock();
-  (modalDbUrl.value ? modalAccessCode : modalDbUrl).focus();
+  modalSheetId.focus();
 }
 
 function closeModal() {
@@ -401,6 +384,18 @@ function getScoreColorInfo(scoreVal) {
   };
 }
 
+function getItemScore(item) {
+  return item.Score !== undefined && item.Score !== null && item.Score !== ''
+    ? item.Score
+    : null;
+}
+
+function getItemAvgScore(item) {
+  return item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== ''
+    ? item.AvgScore
+    : getItemScore(item);
+}
+
 function openDetailModal(item) {
   rememberFocus();
   const formattedYear = item.Year
@@ -408,12 +403,21 @@ function openDetailModal(item) {
   : '-';
 
   const wbLink = formatWbLinks(item.WBcode);
-  const displayScore = item.Score !== undefined && item.Score !== null && item.Score !== ''
-    ? item.Score
-    : (item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== '' ? item.AvgScore : null);
-  const scoreColors = getScoreColorInfo(displayScore);
+  const displayScore = getItemScore(item);
+  const scoreColors = getScoreColorInfo(displayScore !== null ? getItemAvgScore(item) : null);
 
-  const excludedKeys = ['Name', 'ABV', 'Year', 'Score', 'AvgScore', 'WBcode', 'searchableABV', 'YearStr', 'WBcodeStr', 'id'];
+  const distilleryOrBrand = item['Distillery, Brand or Bottler']
+    ? escapeHtml(String(item['Distillery, Brand or Bottler']))
+    : '—';
+  const distilleryAvgScore = item['Distillery ø score']
+    ? escapeHtml(String(item['Distillery ø score']))
+    : '—';
+
+  const excludedKeys = [
+    'Name', 'ABV', 'Year', 'Score', 'AvgScore', 'WBcode',
+    'Region', 'RowID', 'Distillery, Brand or Bottler', 'Distillery ø score',
+    'searchableABV', 'YearStr', 'WBcodeStr', 'id'
+  ];
   const preferredOrder = ['Nose', 'Nosa', 'Taste', 'Finish'];
 
   const metadataEntries = Object.entries(item)
@@ -445,8 +449,16 @@ function openDetailModal(item) {
   <span class="text-sm text-zinc-300 font-medium whitespace-pre-line">${formattedYear}</span>
   </div>
   <div>
-  <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-0.5">Score</span>
-  <span class="text-xl font-bold ${scoreColors.classText}" style="${scoreColors.styleText}">${escapeHtml(String(displayScore || '—'))}</span>
+  <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-0.5">Scores</span>
+  <span class="text-xl font-bold ${scoreColors.classText} whitespace-pre-line" style="${scoreColors.styleText}">${escapeHtml(String(displayScore || '—'))}</span>
+  </div>
+  <div>
+  <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-0.5">Distillery or Brand</span>
+  <span class="text-sm text-zinc-300 font-medium">${distilleryOrBrand}</span>
+  </div>
+  <div>
+  <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-bold mb-0.5">Dist. ø Score</span>
+  <span class="text-sm text-zinc-300 font-medium">${distilleryAvgScore}</span>
   </div>
   </div>
 
@@ -534,29 +546,123 @@ function filterSmwsRows(query) {
   });
 }
 
-function saveCredentialsAndFetch() {
-  const dbUrl = modalDbUrl.value.trim().replace(/\/+$/, '');
-  const accessCode = modalAccessCode.value.trim();
+const CSV_HEADER_MAP = {
+  'name': 'Name',
+  'abv': 'ABV',
+  '% abv': 'ABV',
+  'year': 'Year',
+  'year (t, b, d)': 'Year',
+  'score': 'Score',
+  'scores': 'Score',
+  'avgscore': 'AvgScore',
+  'average score': 'AvgScore',
+  'wbcode': 'WBcode',
+  'wb code': 'WBcode'
+};
 
-  if (dbUrl) localStorage.setItem(STORAGE_KEY_DB_URL, dbUrl);
-  if (accessCode) localStorage.setItem(STORAGE_KEY_ACCESS_CODE, accessCode);
+function parseCsv(text) {
+  const input = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && input[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.some(cell => cell.trim() !== '')) {
+        rows.push(row);
+      }
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    if (row.some(cell => cell.trim() !== '')) {
+      rows.push(row);
+    }
+  }
+
+  return rows;
+}
+
+function csvToWhiskies(csvText) {
+  const rows = parseCsv(csvText);
+  if (rows.length < 2) return [];
+
+  const headers = rows[0].map(h => {
+    const normalized = String(h).replace(/\s+/g, ' ').trim();
+    return CSV_HEADER_MAP[normalized.toLowerCase()] || normalized;
+  });
+
+  const items = [];
+  for (let r = 1; r < rows.length; r++) {
+    const cells = rows[r];
+    const obj = {};
+    for (let c = 0; c < headers.length; c++) {
+      const key = headers[c];
+      if (!key) continue;
+      const val = cells[c] !== undefined ? cells[c].trim() : '';
+      if (val !== '') {
+        obj[key] = val;
+      }
+    }
+    if (obj.Name) {
+      items.push(obj);
+    }
+  }
+  return items;
+}
+
+function saveCredentialsAndFetch() {
+  const sheetId = modalSheetId.value.trim();
+
+  if (sheetId) {
+    localStorage.setItem(STORAGE_KEY_SHEET_ID, sheetId);
+  } else {
+    localStorage.removeItem(STORAGE_KEY_SHEET_ID);
+  }
 
   closeModal();
   fetchFreshData();
 }
 
 function getStoredCredentials() {
-  const dbUrl = localStorage.getItem(STORAGE_KEY_DB_URL);
-  const accessCode = localStorage.getItem(STORAGE_KEY_ACCESS_CODE);
-  return { dbUrl, accessCode };
+  const sheetId = localStorage.getItem(STORAGE_KEY_SHEET_ID);
+  return { sheetId };
 }
 
 function getEndpointUrl() {
-  const { dbUrl, accessCode } = getStoredCredentials();
-  if (!dbUrl || !accessCode) return null;
+  const { sheetId } = getStoredCredentials();
+  if (!sheetId || !/^[a-zA-Z0-9_-]+$/.test(sheetId)) return null;
 
-  const baseUrl = dbUrl.replace(/\/+$/, '');
-  return `${baseUrl}/trackers/whiskies/${encodeURIComponent(accessCode)}.json`;
+  return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv&gid=0`;
 }
 
 async function fetchFreshData() {
@@ -570,7 +676,7 @@ async function fetchFreshData() {
   const endpoint = getEndpointUrl();
 
   if (!endpoint) {
-    statusText.innerText = "Missing configuration. Click 'Config' to set up credentials.";
+    statusText.innerText = "Missing configuration. Click 'Config' to set up Google Sheet ID.";
     resultsBody.innerHTML = `<tr><td colspan="5" class="px-6 py-12 text-center text-amber-400 font-medium">Configuration required to fetch data.</td></tr>`;
     openModal();
     return;
@@ -584,7 +690,7 @@ async function fetchFreshData() {
     if (syncIcon) syncIcon.classList.add('animate-spin');
   }
 
-  statusText.innerText = "Syncing with Firebase...";
+  statusText.innerText = "Syncing with Google Sheet...";
 
   // Abort hung requests (dead Wi-Fi / captive portal report navigator.onLine === true)
   const controller = new AbortController();
@@ -597,25 +703,25 @@ async function fetchFreshData() {
     });
 
     if (response.status === 401 || response.status === 403) {
-      throw new Error("Unauthorized access. Please check your Access Code.");
+      throw new Error("Access denied. Make sure the Google Sheet is shared as 'Anyone with the link'.");
+    }
+    if (response.status === 404) {
+      throw new Error("Google Sheet not found. Please check the Sheet ID in Config.");
     }
     if (!response.ok) {
       throw new Error(`HTTP Error ${response.status}`);
     }
 
-    const data = await response.json();
-    if (!data || data.error) {
-      throw new Error(data && typeof data.error === 'string' ? data.error : 'Failed to fetch data from database');
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      throw new Error("Sheet is not publicly accessible or URL did not return CSV.");
     }
 
-    const rawList = Array.isArray(data)
-    ? data.flat(Infinity)
-    : Object.values(data || {});
-
-    const freshData = rawList.filter(item => item && typeof item === 'object' && item.Name);
+    const csvText = await response.text();
+    const freshData = csvToWhiskies(csvText);
 
     if (freshData.length === 0) {
-      throw new Error(rawData.length > 0 ? "Received empty whisky list from database; keeping cached data." : "No whisky records found in database.");
+      throw new Error(rawData.length > 0 ? "Received empty whisky list from sheet; keeping cached data." : "No whisky records found in Google Sheet.");
     }
 
     rawData = freshData;
@@ -749,9 +855,7 @@ function parseYearNumber(val) {
 }
 
 function parseScoreNumber(item) {
-  const scoreVal = item.Score !== undefined && item.Score !== null && item.Score !== ''
-  ? item.Score
-  : (item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== '' ? item.AvgScore : null);
+  const scoreVal = getItemAvgScore(item);
   if (scoreVal === null) return null;
   return getScoreAverage(scoreVal);
 }
@@ -925,10 +1029,8 @@ function renderRow(item, idx) {
     : '-';
 
   const wbLinks = formatWbLinks(item.WBcode);
-  const displayScore = item.Score !== undefined && item.Score !== null && item.Score !== ''
-    ? item.Score
-    : (item.AvgScore !== undefined && item.AvgScore !== null && item.AvgScore !== '' ? item.AvgScore : null);
-  const scoreColors = getScoreColorInfo(displayScore);
+  const displayScore = getItemScore(item);
+  const scoreColors = getScoreColorInfo(displayScore !== null ? getItemAvgScore(item) : null);
   const displayName = escapeHtml(item.Name || '-');
 
   const tr = document.createElement('tr');
@@ -1225,12 +1327,6 @@ smwsBtn.addEventListener('click', openSmwsModal);
 modalCloseBtn.addEventListener('click', closeModal);
 modalCancelBtn.addEventListener('click', closeModal);
 
-if (toggleAccessCodeBtn && modalAccessCode) {
-  toggleAccessCodeBtn.addEventListener('click', () => {
-    setAccessCodeVisibility(modalAccessCode.type === 'password');
-  });
-}
-
 if (configForm) {
   configForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1273,9 +1369,6 @@ ALL_MODALS.forEach(dialog => {
   if (!dialog) return;
 
   dialog.addEventListener('close', () => {
-    if (dialog === configModal) {
-      setAccessCodeVisibility(false);
-    }
     updateBodyScrollLock();
     restoreFocus();
   });
